@@ -14,7 +14,7 @@ fn runtime() -> Result<&'static Runtime, String> {
         return Ok(rt);
     }
 
-    let rt = Runtime::Builder::new_multi_thread()
+    let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
