@@ -1,4 +1,5 @@
 pub mod cache;
+pub mod common;
 pub mod config;
 pub mod download;
 pub mod favorites;
@@ -12,3 +13,6 @@ pub mod proxy;
 pub mod service;
 pub mod tui;
 pub mod updater;
+
+#[cfg(target_os = "android")]
+pub mod android;
