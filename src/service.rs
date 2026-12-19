@@ -7,7 +7,7 @@ use crate::providers::DynProvider;
 use crate::providers::bdix::circleftp::CircleFtpClient;
 use crate::providers::bdix::dhakaflix::client::DhakaFlixClient;
 use crate::providers::fourkhdhub::FourKHdHubClient;
-use crate::providers::models::{CatalogItem, MediaDetails, ProviderError, ProviderKind};
+use crate::providers::models::{CatalogItem, MediaDetails, PlaybackSource, ProviderError, ProviderKind, Release, ResolutionIntent};
 use crate::providers::moviebox::client::MovieBoxClient;
 
 #[derive(Clone)]
@@ -143,6 +143,35 @@ impl MovieBoxService {
             .resolve_release(release, intent)
             .await
             .map_err(Into::into)
+    }
+
+    pub async fn resolve_release(
+        &self,
+        release: &Release,
+        intent: ResolutionIntent,
+    ) -> Result<PlaybackSource, ProviderError> {
+        if release.provider == ProviderKind::FourKHdHub {
+            return self.resolve_fourk_release(release, intent).await;
+        }
+
+        let mirror = release
+            .mirrors
+            .iter()
+            .find(|mirror| mirror.direct_file)
+            .ok_or_else(|| {
+                ProviderError::Unavailable(
+                    "No direct playable mirror found for this release".to_string(),
+                )
+            })?;
+
+        Ok(PlaybackSource {
+            provider: release.provider,
+            url: mirror.resolver_url.clone(),
+            headers: mirror.headers.clone(),
+            subtitle: None,
+            source_label: mirror.label.clone(),
+            max_height: None,
+        })
     }
 
     pub async fn fetch_addon_manifest(

@@ -183,3 +183,112 @@ pub extern "system" fn Java_com_example_movieboxtui_NativeBridge_detailsJson(
         ),
     }
 }
+
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_example_movieboxtui_NativeBridge_streamsJson(
+    mut env: JNIEnv,
+    _class: JClass,
+    provider: JString,
+    subject_id: JString,
+    season: jint,
+    episode: jint,
+) -> jstring {
+    let provider: String = match env.get_string(&provider) {
+        Ok(value) => value.into(),
+        Err(_) => return to_json_string(&mut env, r#"{"error":"Invalid provider"}"#.to_string()),
+    };
+
+    let subject_id: String = match env.get_string(&subject_id) {
+        Ok(value) => value.into(),
+        Err(_) => return to_json_string(&mut env, r#"{"error":"Invalid subject ID"}"#.to_string()),
+    };
+
+    let Some(provider) = crate::providers::models::ProviderKind::parse(&provider) else {
+        return to_json_string(&mut env, r#"{"error":"Unknown provider"}"#.to_string());
+    };
+
+    let result = match runtime() {
+        Ok(rt) => rt.block_on(service().episode_streams(
+            provider,
+            &subject_id,
+            season.max(0) as usize,
+            episode.max(0) as usize,
+        )),
+        Err(e) => {
+            return to_json_string(
+                &mut env,
+                serde_json::json!({"error": e}).to_string(),
+            );
+        }
+    };
+
+    match result {
+        Ok(releases) => {
+            let json = serde_json::to_string(&releases)
+                .unwrap_or_else(|e| serde_json::json!({"error": e.to_string()}).to_string());
+            to_json_string(&mut env, json)
+        }
+        Err(e) => to_json_string(
+            &mut env,
+            serde_json::json!({"error": e.to_string()}).to_string(),
+        ),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_example_movieboxtui_NativeBridge_resolveStreamJson(
+    mut env: JNIEnv,
+    _class: JClass,
+    release_json: JString,
+    intent: JString,
+) -> jstring {
+    let release_json: String = match env.get_string(&release_json) {
+        Ok(value) => value.into(),
+        Err(_) => return to_json_string(&mut env, r#"{"error":"Invalid release JSON"}"#.to_string()),
+    };
+
+    let intent: String = match env.get_string(&intent) {
+        Ok(value) => value.into(),
+        Err(_) => return to_json_string(&mut env, r#"{"error":"Invalid intent"}"#.to_string()),
+    };
+
+    let release: crate::providers::models::Release =
+        match serde_json::from_str(&release_json) {
+            Ok(value) => value,
+            Err(e) => {
+                return to_json_string(
+                    &mut env,
+                    serde_json::json!({"error": e.to_string()}).to_string(),
+                );
+            }
+        };
+
+    let intent = match intent.as_str() {
+        "playback" => crate::providers::models::ResolutionIntent::Playback,
+        "download" => crate::providers::models::ResolutionIntent::Download,
+        _ => return to_json_string(&mut env, r#"{"error":"Unknown resolution intent"}"#.to_string()),
+    };
+
+    let result = match runtime() {
+        Ok(rt) => rt.block_on(service().resolve_release(&release, intent)),
+        Err(e) => {
+            return to_json_string(
+                &mut env,
+                serde_json::json!({"error": e}).to_string(),
+            );
+        }
+    };
+
+    match result {
+        Ok(source) => {
+            let json = serde_json::to_string(&source)
+                .unwrap_or_else(|e| serde_json::json!({"error": e.to_string()}).to_string());
+            to_json_string(&mut env, json)
+        }
+        Err(e) => to_json_string(
+            &mut env,
+            serde_json::json!({"error": e.to_string()}).to_string(),
+        ),
+    }
+}
