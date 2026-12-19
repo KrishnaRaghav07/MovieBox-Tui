@@ -1,6 +1,7 @@
-use jni::objects::{JClass, JString};
-use jni::sys::{jint, jstring};
+use jni::objects::{GlobalRef, JClass, JObject, JString};
+use jni::sys::{jboolean, jint, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
+use std::ffi::c_void;
 use std::sync::OnceLock;
 use tokio::runtime::Runtime;
 
@@ -8,6 +9,7 @@ use crate::service::MovieBoxService;
 
 static SERVICE: OnceLock<MovieBoxService> = OnceLock::new();
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
+static ANDROID_CONTEXT: OnceLock<GlobalRef> = OnceLock::new();
 
 fn runtime() -> Result<&'static Runtime, String> {
     if let Some(rt) = RUNTIME.get() {
@@ -32,6 +34,40 @@ fn to_json_string(env: &mut JNIEnv, value: String) -> jstring {
         Ok(s) => s.into_raw(),
         Err(_) => std::ptr::null_mut(),
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_example_movieboxtui_NativeBridge_initializeAndroidContext(
+    mut env: JNIEnv,
+    _class: JClass,
+    context: JObject,
+) -> jboolean {
+    if ANDROID_CONTEXT.get().is_some() {
+        return JNI_TRUE;
+    }
+
+    let vm = match env.get_java_vm() {
+        Ok(vm) => vm,
+        Err(_) => return JNI_FALSE,
+    };
+
+    let global_context = match env.new_global_ref(context) {
+        Ok(context) => context,
+        Err(_) => return JNI_FALSE,
+    };
+
+    let vm_ptr = vm.get_java_vm_pointer() as *mut c_void;
+    let context_ptr = global_context.as_obj().as_raw() as *mut c_void;
+
+    if ANDROID_CONTEXT.set(global_context).is_err() {
+        return JNI_FALSE;
+    }
+
+    unsafe {
+        ndk_context::initialize_android_context(vm_ptr, context_ptr);
+    }
+
+    JNI_TRUE
 }
 
 #[unsafe(no_mangle)]
@@ -127,10 +163,12 @@ pub extern "system" fn Java_com_example_movieboxtui_NativeBridge_detailsJson(
 
     let result = match runtime() {
         Ok(rt) => rt.block_on(service().details_typed(provider, &subject_id)),
-        Err(e) => return to_json_string(
-            &mut env,
-            serde_json::json!({"error": e}).to_string(),
-        ),
+        Err(e) => {
+            return to_json_string(
+                &mut env,
+                serde_json::json!({"error": e}).to_string(),
+            )
+        }
     };
 
     match result {
