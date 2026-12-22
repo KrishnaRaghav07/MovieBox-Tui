@@ -7,7 +7,10 @@ use crate::providers::DynProvider;
 use crate::providers::bdix::circleftp::CircleFtpClient;
 use crate::providers::bdix::dhakaflix::client::DhakaFlixClient;
 use crate::providers::fourkhdhub::FourKHdHubClient;
-use crate::providers::models::{CatalogItem, MediaDetails, PlaybackSource, ProviderError, ProviderKind, Release, ResolutionIntent};
+use crate::providers::models::{
+    CatalogItem, MediaDetails, PlaybackSource, ProviderError, ProviderKind, Release,
+    ResolutionIntent,
+};
 use crate::providers::moviebox::client::MovieBoxClient;
 
 #[derive(Clone)]
@@ -172,6 +175,91 @@ impl MovieBoxService {
             source_label: mirror.label.clone(),
             max_height: None,
         })
+    }
+
+    pub async fn resolve_release_with_context(
+        &self,
+        release: &Release,
+        intent: ResolutionIntent,
+        subject_id: &str,
+    ) -> Result<PlaybackSource, ProviderError> {
+        if release.provider == ProviderKind::FourKHdHub {
+            return self.resolve_fourk_release(release, intent).await;
+        }
+
+        if release.provider == ProviderKind::MovieBox
+            && matches!(intent, ResolutionIntent::Download)
+        {
+            let mirror = release
+                .mirrors
+                .iter()
+                .find(|mirror| mirror.direct_file)
+                .ok_or_else(|| {
+                    ProviderError::Unavailable(
+                        "No direct playable mirror found for this release".to_string(),
+                    )
+                })?;
+
+            if crate::player::is_dash_url(&mirror.resolver_url) {
+                let resource_id = release.resource_id.as_deref().ok_or_else(|| {
+                    ProviderError::Unavailable(
+                        "MovieBox DASH source has no resource ID for direct-file recovery"
+                            .to_string(),
+                    )
+                })?;
+
+                let payload = self
+                    .moviebox_client
+                    .get_resource_position(subject_id, resource_id, &mirror.resolver_url)
+                    .await
+                    .map_err(|e| {
+                        ProviderError::Unavailable(format!(
+                            "MovieBox direct-file recovery failed: {e}"
+                        ))
+                    })?;
+
+                let recovered =
+                    crate::providers::moviebox::adapt::moviebox_resource_position_json_to_release(
+                        &payload,
+                        release,
+                        self.moviebox_client.user_agent(),
+                    )
+                    .ok_or_else(|| {
+                        ProviderError::Unavailable(
+                            "MovieBox could not recover a direct video file for this DASH source"
+                                .to_string(),
+                        )
+                    })?;
+
+                let recovered_mirror = recovered
+                    .mirrors
+                    .iter()
+                    .find(|m| m.direct_file)
+                    .ok_or_else(|| {
+                        ProviderError::Unavailable(
+                            "Recovered MovieBox source is not a direct file".to_string(),
+                        )
+                    })?;
+
+                if crate::player::is_dash_url(&recovered_mirror.resolver_url) {
+                    return Err(ProviderError::Unavailable(
+                        "MovieBox returned another DASH manifest instead of a video file"
+                            .to_string(),
+                    ));
+                }
+
+                return Ok(PlaybackSource {
+                    provider: recovered.provider,
+                    url: recovered_mirror.resolver_url.clone(),
+                    headers: recovered_mirror.headers.clone(),
+                    subtitle: None,
+                    source_label: recovered_mirror.label.clone(),
+                    max_height: None,
+                });
+            }
+        }
+
+        self.resolve_release(release, intent).await
     }
 
     pub async fn fetch_addon_manifest(

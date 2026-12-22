@@ -1,6 +1,6 @@
-use jni::objects::{GlobalRef, JClass, JObject, JString};
-use jni::sys::{jboolean, jint, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
+use jni::objects::{GlobalRef, JClass, JObject, JString};
+use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jint, jstring};
 use std::ffi::c_void;
 use std::sync::OnceLock;
 use tokio::runtime::Runtime;
@@ -22,7 +22,9 @@ fn runtime() -> Result<&'static Runtime, String> {
         .map_err(|e| e.to_string())?;
 
     let _ = RUNTIME.set(rt);
-    RUNTIME.get().ok_or_else(|| "Tokio runtime unavailable".to_string())
+    RUNTIME
+        .get()
+        .ok_or_else(|| "Tokio runtime unavailable".to_string())
 }
 
 fn service() -> &'static MovieBoxService {
@@ -89,8 +91,8 @@ pub extern "system" fn Java_com_example_movieboxtui_NativeBridge_homepageJson(
 
     match result {
         Ok((items, _metrics)) => {
-            let json = serde_json::to_string(&items)
-                .unwrap_or_else(|e| format!(r#"{{"error":"{}"}}"#, e));
+            let json =
+                serde_json::to_string(&items).unwrap_or_else(|e| format!(r#"{{"error":"{}"}}"#, e));
             to_json_string(&mut env, json)
         }
         Err(e) => {
@@ -129,8 +131,8 @@ pub extern "system" fn Java_com_example_movieboxtui_NativeBridge_searchJson(
 
     match result {
         Ok(items) => {
-            let json = serde_json::to_string(&items)
-                .unwrap_or_else(|e| format!(r#"{{"error":"{}"}}"#, e));
+            let json =
+                serde_json::to_string(&items).unwrap_or_else(|e| format!(r#"{{"error":"{}"}}"#, e));
             to_json_string(&mut env, json)
         }
         Err(e) => {
@@ -163,12 +165,7 @@ pub extern "system" fn Java_com_example_movieboxtui_NativeBridge_detailsJson(
 
     let result = match runtime() {
         Ok(rt) => rt.block_on(service().details_typed(provider, &subject_id)),
-        Err(e) => {
-            return to_json_string(
-                &mut env,
-                serde_json::json!({"error": e}).to_string(),
-            )
-        }
+        Err(e) => return to_json_string(&mut env, serde_json::json!({"error": e}).to_string()),
     };
 
     match result {
@@ -183,7 +180,6 @@ pub extern "system" fn Java_com_example_movieboxtui_NativeBridge_detailsJson(
         ),
     }
 }
-
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_example_movieboxtui_NativeBridge_streamsJson(
@@ -216,10 +212,7 @@ pub extern "system" fn Java_com_example_movieboxtui_NativeBridge_streamsJson(
             episode.max(0) as usize,
         )),
         Err(e) => {
-            return to_json_string(
-                &mut env,
-                serde_json::json!({"error": e}).to_string(),
-            );
+            return to_json_string(&mut env, serde_json::json!({"error": e}).to_string());
         }
     };
 
@@ -242,10 +235,13 @@ pub extern "system" fn Java_com_example_movieboxtui_NativeBridge_resolveStreamJs
     _class: JClass,
     release_json: JString,
     intent: JString,
+    subject_id: JString,
 ) -> jstring {
     let release_json: String = match env.get_string(&release_json) {
         Ok(value) => value.into(),
-        Err(_) => return to_json_string(&mut env, r#"{"error":"Invalid release JSON"}"#.to_string()),
+        Err(_) => {
+            return to_json_string(&mut env, r#"{"error":"Invalid release JSON"}"#.to_string());
+        }
     };
 
     let intent: String = match env.get_string(&intent) {
@@ -253,30 +249,38 @@ pub extern "system" fn Java_com_example_movieboxtui_NativeBridge_resolveStreamJs
         Err(_) => return to_json_string(&mut env, r#"{"error":"Invalid intent"}"#.to_string()),
     };
 
-    let release: crate::providers::models::Release =
-        match serde_json::from_str(&release_json) {
-            Ok(value) => value,
-            Err(e) => {
-                return to_json_string(
-                    &mut env,
-                    serde_json::json!({"error": e.to_string()}).to_string(),
-                );
-            }
-        };
+    let release: crate::providers::models::Release = match serde_json::from_str(&release_json) {
+        Ok(value) => value,
+        Err(e) => {
+            return to_json_string(
+                &mut env,
+                serde_json::json!({"error": e.to_string()}).to_string(),
+            );
+        }
+    };
 
     let intent = match intent.as_str() {
         "playback" => crate::providers::models::ResolutionIntent::Playback,
         "download" => crate::providers::models::ResolutionIntent::Download,
-        _ => return to_json_string(&mut env, r#"{"error":"Unknown resolution intent"}"#.to_string()),
+        _ => {
+            return to_json_string(
+                &mut env,
+                r#"{"error":"Unknown resolution intent"}"#.to_string(),
+            );
+        }
+    };
+
+    let subject_id: String = match env.get_string(&subject_id) {
+        Ok(value) => value.into(),
+        Err(_) => return to_json_string(&mut env, r#"{"error":"Invalid subject ID"}"#.to_string()),
     };
 
     let result = match runtime() {
-        Ok(rt) => rt.block_on(service().resolve_release(&release, intent)),
+        Ok(rt) => {
+            rt.block_on(service().resolve_release_with_context(&release, intent, &subject_id))
+        }
         Err(e) => {
-            return to_json_string(
-                &mut env,
-                serde_json::json!({"error": e}).to_string(),
-            );
+            return to_json_string(&mut env, serde_json::json!({"error": e}).to_string());
         }
     };
 
