@@ -1,6 +1,6 @@
 use super::App;
-use crate::providers::models::ProviderKind;
 use crate::common::parse_duration_seconds;
+use crate::providers::models::ProviderKind;
 use crate::tui::{action::Action, overlay::NotificationKind, state::Screen};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

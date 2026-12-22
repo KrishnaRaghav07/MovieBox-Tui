@@ -158,6 +158,9 @@ impl Provider for client::MovieBoxClient {
                 };
                 rel = recovered;
             }
+            if !rel.mirrors.iter().any(|mirror| mirror.direct_file) {
+                continue;
+            }
             push_unique_release(&mut releases, &mut seen_urls, rel);
         }
 
