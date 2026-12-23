@@ -53,7 +53,7 @@ pub extern "system" fn Java_com_example_movieboxtui_NativeBridge_initializeAndro
         Err(_) => return JNI_FALSE,
     };
 
-    let global_context = match env.new_global_ref(context) {
+    let global_context = match env.new_global_ref(&context) {
         Ok(context) => context,
         Err(_) => return JNI_FALSE,
     };
@@ -67,6 +67,25 @@ pub extern "system" fn Java_com_example_movieboxtui_NativeBridge_initializeAndro
 
     unsafe {
         ndk_context::initialize_android_context(vm_ptr, context_ptr);
+    }
+
+    if let Ok(files_dir) = env
+        .call_method(&context, "getFilesDir", "()Ljava/io/File;", &[])
+        .and_then(|v| v.l())
+    {
+        if let Ok(path_obj) = env
+            .call_method(&files_dir, "getAbsolutePath", "()Ljava/lang/String;", &[])
+            .and_then(|v| v.l())
+        {
+            if let Ok(path) = env.get_string(&JString::from(path_obj)) {
+                let data_dir = std::path::PathBuf::from(path.to_string_lossy().as_ref())
+                    .join("moviebox-tui");
+                unsafe {
+                    std::env::set_var("MOVIEBOX_DATA_DIR", data_dir);
+                }
+                crate::logging::init();
+            }
+        }
     }
 
     JNI_TRUE
