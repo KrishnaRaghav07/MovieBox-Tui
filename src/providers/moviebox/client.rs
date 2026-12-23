@@ -331,8 +331,8 @@ impl MovieBoxClient {
                         Ok(val) => return Ok(val),
                         Err(e @ ScraperError::ApiStatus(code)) => {
                             log::warn!(
-                                "moviebox host {idx} returned terminal status {code}: {}",
-                                crate::logging::sanitize_url(&url)
+                                "moviebox host {idx} returned terminal status {code} for {method} {}",
+                                path_and_query.split('?').next().unwrap_or("/")
                             );
                             return Err(e);
                         }
