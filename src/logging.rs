@@ -77,9 +77,17 @@ impl log::Log for FileLogger {
             if state.size > 0 && state.size + line.len() as u64 > MAX_LOG_BYTES {
                 self.rotate(&mut state);
             }
-            if let Some(writer) = state.writer.as_mut()
-                && writer.write_all(line.as_bytes()).is_ok()
-            {
+            let written = if let Some(writer) = state.writer.as_mut() {
+                if writer.write_all(line.as_bytes()).is_ok() {
+                    let _ = writer.flush();
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if written {
                 state.size += line.len() as u64;
             }
         }
